@@ -1,7 +1,7 @@
 import { toHex } from "@harmoniclabs/uint8array-utils";
 import { MiniProtocol, MiniProtocolNum, MiniProtocolStr, isMiniProtocol, isMiniProtocolNum, isMiniProtocolStr, miniProtocolToNumber, miniProtocolToString } from "../MiniProtocol";
 import { SocketLike, WrappedSocket, isNode2NodeSocket, isWebSocketLike, wrapSocket } from "./SocketLike";
-import { MultiplexerHeader, MultiplexerHeaderInfos, MultiplexerMessage, unwrapMultiplexerMessages, wrapMultiplexerMessage } from "./multiplexerMessage";
+import { MultiplexerHeader, MultiplexerHeaderInfos, MultiplexerMessage, unwrapMultiplexerMessagesRest, wrapMultiplexerMessage } from "./multiplexerMessage";
 import { DataListener, ErrorListener } from "../common/ErrorListener";
 import { AddEvtListenerOpts } from "../common/AddEvtListenerOpts";
 import { isObject } from "@harmoniclabs/obj-utils";
@@ -213,7 +213,14 @@ export class Multiplexer
             else messages = [];
 
             // finally add any other message if present
-            messages = messages.concat( unwrapMultiplexerMessages( chunk ) );
+            const unwrapped = unwrapMultiplexerMessagesRest( chunk );
+            messages = messages.concat( unwrapped.messages );
+            // fewer than 8 bytes left over: a segment header split across TCP chunks;
+            // keep them for the next chunk instead of dropping them (framing would be lost)
+            if( unwrapped.rest.length > 0 )
+            {
+                prevBytes = Uint8Array.prototype.slice.call( unwrapped.rest );
+            }
 
             for( const { header, payload } of messages )
             {

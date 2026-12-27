@@ -107,10 +107,24 @@ export function unwrapMultiplexerMessages(
     message: Uint8Array
 ): MultiplexerMessage[]
 {
+    return unwrapMultiplexerMessagesRest( message ).messages;
+}
+
+/**
+ * Like `unwrapMultiplexerMessages`, but also returns the trailing bytes that are
+ * too short to be a segment header (< 8). A TCP chunk can end in the middle of a
+ * header; dropping those bytes made the next chunk be parsed from mid-header
+ * ("unwrapped Multiplexer header was not a mini protocol").
+ */
+export function unwrapMultiplexerMessagesRest(
+    message: Uint8Array
+): { messages: MultiplexerMessage[], rest: Uint8Array }
+{
     const messages: MultiplexerMessage[] = [];
     while( message.length >= 8 )
     {
-        const view = new DataView( message.buffer );
+        // honour byteOffset: `message` may be a subarray of a larger buffer
+        const view = new DataView( message.buffer, message.byteOffset, message.byteLength );
         
         // bitwise opeartor (or and shift) implicitly convert to signed int32
         // but these are 2 bytes long numbers, hence always positive
@@ -127,7 +141,9 @@ export function unwrapMultiplexerMessages(
             payload: Uint8Array.prototype.slice.call( message, 8, 8 + payloadLen )
         });
 
-        message = Uint8Array.prototype.slice.call( message, 8 + payloadLen );
+        // a view, not a copy: copying the remainder per segment was quadratic in segments
+        // per TCP chunk. The caller copies `rest` if it keeps it.
+        message = Uint8Array.prototype.subarray.call( message, 8 + payloadLen );
     }
-    return messages
+    return { messages, rest: message };
 }
